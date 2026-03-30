@@ -1,0 +1,139 @@
+---
+title: "Pre-Commit Scan"
+description: "Scans staged dependency manifests for vulnerabilities when you run git commit."
+---
+
+The pre-commit scan hook fires before `git commit` executes. It reads staged manifest files, extracts package names and versions, and launches a background vulnerability database (VDB) search. Because the search runs in the background, the commit is never delayed.
+
+## Trigger
+
+| Field | Value |
+|---|---|
+| Event | `PreToolUse` |
+| Matcher | `Bash` |
+| Condition | `tool_input.command` matches `git commit` |
+| Timeout | 30 s (hook process); background scan has no timeout |
+
+The hook exits immediately if no staged files match a known manifest pattern.
+
+## Supported manifests and ecosystems
+
+| Manifest file | Ecosystem | Package extraction |
+|---|---|---|
+| `package.json` | npm | `dependencies` + `devDependencies` via `jq` |
+| `package-lock.json` | npm | Skipped (lock format not parsed) |
+| `yarn.lock` | npm | Skipped (lock format not parsed) |
+| `pnpm-lock.yaml` | npm | Skipped (lock format not parsed) |
+| `requirements.txt` | pypi | `awk` splits on `><=!~` separators |
+| `Pipfile.lock` | pypi | `default` + `develop` sections via `jq` |
+| `poetry.lock` | pypi | Skipped (lock format not parsed) |
+| `uv.lock` | pypi | Skipped (lock format not parsed) |
+| `go.mod` | go | `require` blocks parsed with `awk` |
+| `go.sum` | go | Skipped (lock format not parsed) |
+| `Cargo.lock` | cargo | `[[package]]` blocks parsed with `awk` |
+| `pom.xml` | maven | `<dependency>` blocks parsed with `awk` |
+| `gradle.lockfile` | maven | `group:artifact=version` lines with `awk` |
+| `Gemfile.lock` | rubygems | Skipped (lock format not parsed) |
+| `composer.lock` | packagist | `packages` + `packages-dev` arrays via `jq` |
+
+<Note>
+Lock files in "skipped" formats are still detected as changed manifests. The hook reports that they changed but cannot extract individual packages from them.
+</Note>
+
+## What happens at commit time
+
+<Steps>
+  <Step title="Fast exit check">
+    The hook reads `tool_input.command` from stdin. If it does not contain `git commit`, the hook exits immediately with no output.
+  </Step>
+  <Step title="Staged file inspection">
+    `git diff --cached --name-only` lists all staged files. Only files whose basenames match the manifest pattern list continue.
+  </Step>
+  <Step title="Vulnetix CLI check">
+    The hook searches `PATH`, common Homebrew and Go binary locations, and your shell rc file for the `vulnetix` binary. If not found, it outputs an install prompt and exits.
+  </Step>
+  <Step title="API and auth check">
+    Runs `vulnetix vdb status -o json`. If `api.status` is not `healthy` or `auth.status` is not `ok`, the hook exits with an authentication reminder.
+  </Step>
+  <Step title="Package extraction">
+    Reads each staged manifest via `git show :file` (falling back to the working copy) and extracts `name\tversion` pairs using per-ecosystem parsers.
+  </Step>
+  <Step title="Deduplication and limit">
+    All extracted packages are sorted and deduplicated by name + ecosystem. The list is capped at **50 packages**.
+  </Step>
+  <Step title="Immediate system message">
+    The hook outputs a `systemMessage` immediately — before the background scan finishes — telling Claude how many packages are being scanned and where results will land.
+  </Step>
+  <Step title="Background VDB search">
+    A detached subprocess calls `vulnetix vdb packages search <name> --ecosystem <eco> -o json` for each package. Results are written to `.vulnetix/scans/` and `memory.yaml` is updated.
+  </Step>
+</Steps>
+
+## Output files
+
+**Scan results JSON**
+
+```
+.vulnetix/scans/pre-commit.<YYYYMMDDTHHMMSSZ>.packages.json
+```
+
+Example structure:
+
+```json
+{
+  "timestamp": "2025-01-15T10:23:44Z",
+  "manifests": ["package.json"],
+  "packages_scanned": 12,
+  "risky_packages": [
+    {
+      "name": "lodash",
+      "version": "4.17.20",
+      "ecosystem": "npm",
+      "manifest": "package.json",
+      "vulnerability_count": 1,
+      "max_severity": "high",
+      "safe_harbour_score": "72",
+      "latest_version": "4.17.21"
+    }
+  ],
+  "total_vulnerabilities": 1
+}
+```
+
+**Memory file update**
+
+`.vulnetix/memory.yaml` is updated with a `manifests:` section entry for each scanned file:
+
+```yaml
+manifests:
+  package.json:
+    path: "package.json"
+    ecosystem: npm
+    last_scanned: "2025-01-15T10:23:44Z"
+    packages_searched: true
+    results_path: ".vulnetix/scans/pre-commit.20250115T102344Z.packages.json"
+    scan_source: hook
+```
+
+## gitignore management
+
+The hook automatically adds `.vulnetix/` to `.gitignore` if it is not already present, preventing SBOM data, scan results, and memory files from being committed.
+
+## Limits and constraints
+
+| Constraint | Value |
+|---|---|
+| Max packages per scan | 50 (deduplicated) |
+| Hook process timeout | 30 s |
+| Background scan | Runs until complete; does not block commit |
+| Requires | `jq`, `vulnetix` CLI, authenticated session |
+
+## Requirements
+
+<Warning>
+If `jq` is not installed, the hook exits silently and no scanning occurs. Install `jq` via your system package manager before using this hook.
+</Warning>
+
+The hook requires the `vulnetix` CLI to be authenticated. Run `vulnetix auth login` if you see an authentication reminder in the system message.
+
+See [Hooks Overview](/hooks/overview) for how to verify registration and disable hooks.

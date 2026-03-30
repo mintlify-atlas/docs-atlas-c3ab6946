@@ -1,0 +1,39 @@
+---
+title: "Supported Ecosystems"
+description: "Package ecosystems and manifest files the plugin scans."
+---
+
+The plugin scans manifests across seven package ecosystems. Hooks trigger on manifest edits and `git commit` events for the file patterns listed below.
+
+## Ecosystem reference
+
+| Ecosystem | Manifest files | Package manager commands detected |
+|-----------|---------------|-----------------------------------|
+| **npm** | `package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` | `npm install`, `npm add`, `yarn add`, `pnpm add` |
+| **PyPI** | `requirements.txt`, `Pipfile.lock`, `poetry.lock`, `uv.lock`, `pyproject.toml` | `pip install`, `uv add`, `poetry add` |
+| **Go** | `go.mod`, `go.sum` | `go get`, `go mod tidy` |
+| **Rust / Cargo** | `Cargo.toml`, `Cargo.lock` | `cargo add` |
+| **Maven** | `pom.xml`, `build.gradle`, `gradle.lockfile` | `mvn dependency:resolve`, `gradle dependencies` |
+| **Ruby** | `Gemfile`, `Gemfile.lock` | `bundle add`, `gem install` |
+| **PHP / Composer** | `composer.json`, `composer.lock` | `composer require` |
+
+## Lock file behaviour
+
+Some lock file formats are detected and tracked in `.vulnetix/memory.yaml`, but package names and versions cannot always be extracted from them directly. In those cases the plugin uses the corresponding source manifest instead.
+
+Lock files where packages are read from the source manifest rather than the lock file itself:
+
+- `yarn.lock` → source: `package.json`
+- `pnpm-lock.yaml` → source: `package.json`
+- `poetry.lock` → source: `pyproject.toml`
+- `uv.lock` → source: `pyproject.toml` or `requirements.txt`
+- `go.sum` → source: `go.mod`
+- `Gemfile.lock` → source: `Gemfile`
+
+<Tip>
+Keeping both the source manifest and the lock file staged together gives the pre-commit hook the most complete picture of your dependency tree.
+</Tip>
+
+## Monorepo support
+
+The plugin scans manifest files at any depth in the directory tree. In `.vulnetix/memory.yaml`, manifest paths use `--` as a separator in the YAML key to avoid nesting (e.g., `services--api--go.mod` for `services/api/go.mod`).

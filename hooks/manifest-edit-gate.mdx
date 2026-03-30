@@ -1,0 +1,105 @@
+---
+title: "Manifest Edit Gate"
+description: "Checks packages for vulnerabilities before you add them to a manifest file."
+---
+
+The manifest edit gate hook fires before Claude applies an `Edit` or `Write` tool call to a dependency manifest. It extracts the package names and versions from the new content, queries the Vulnetix vulnerability database, and presents a risk assessment. The edit is never blocked.
+
+## Trigger
+
+| Field | Value |
+|---|---|
+| Event | `PreToolUse` |
+| Matcher | `Edit\|Write` |
+| Condition | `tool_input.file_path` basename matches a known manifest |
+| Timeout | 30 s |
+
+## Supported manifest files
+
+| File | Ecosystem |
+|---|---|
+| `package.json` | npm |
+| `requirements.txt` | pypi |
+| `pyproject.toml` | pypi |
+| `Pipfile` | pypi |
+| `go.mod` | go |
+| `Cargo.toml` | cargo |
+| `pom.xml` | maven |
+| `build.gradle` | maven |
+| `build.gradle.kts` | maven |
+| `Gemfile` | rubygems |
+| `composer.json` | packagist |
+
+The hook reads `tool_input.file_path` and checks the basename. Files outside this list are ignored immediately.
+
+## What it does
+
+<Steps>
+  <Step title="Identify the manifest">
+    The hook checks the target file path against the known manifest list. Non-matching files exit immediately.
+  </Step>
+  <Step title="Extract new content">
+    For `Edit` tool calls: reads `tool_input.new_string`.
+    For `Write` tool calls: reads `tool_input.content`.
+  </Step>
+  <Step title="Extract packages from the diff">
+    Package names and versions are parsed from the new content using ecosystem-specific patterns.
+
+    | Ecosystem | Extraction method |
+    |---|---|
+    | npm | Regex matches `"package": "version"` patterns in JSON, excluding reserved keys (`name`, `version`, `description`, etc.) |
+    | pypi | Regex matches `package>=version` and `package==version` patterns |
+    | go | Regex matches `module/path vX.Y.Z` require lines |
+    | cargo | Regex matches `name = "version"` TOML patterns |
+    | maven, rubygems, packagist | Not extracted (exits silently) |
+  </Step>
+  <Step title="Query the VDB">
+    For each extracted package, calls `vulnetix vdb packages search <name> --ecosystem <eco> -o json` and reads:
+    - `vulnerabilityCount`
+    - `maxSeverity`
+    - `safeHarbourScore`
+    - `latestVersion`
+  </Step>
+  <Step title="Cross-reference memory">
+    Checks `.vulnetix/memory.yaml` for any prior tracking records matching the package name. If found, the count is appended to the risk line.
+  </Step>
+  <Step title="Output risk assessment">
+    If any queried packages have known vulnerabilities, a `systemMessage` is output with a full risk summary and options for next steps.
+  </Step>
+</Steps>
+
+## Output format
+
+When vulnerabilities are found, the system message follows this structure:
+
+```
+Vulnetix dependency security check for **package.json** (npm):
+
+3 known vulnerabilities across 2 packages being added/modified:
+
+* **lodash@4.17.20** — 1 known vulns (max: high), Safe Harbour: 0.72, latest: 4.17.21
+* **minimist@1.2.5** — 2 known vulns (max: critical), Safe Harbour: 0.45, latest: 1.2.8
+  Previously tracked: 1 vulnerability record(s) in memory
+
+**Options:**
+1. Run `/vulnetix:fix <vuln-id>` to see fix options and remediation steps
+2. Run `/vulnetix:package-search <package>` to search for safer alternatives
+3. Proceed and accept the risk (the edit will not be blocked)
+```
+
+The Safe Harbour score is expressed as a decimal between `0.00` and `1.00`. Higher scores indicate a lower likelihood of active exploitation.
+
+## Informational only
+
+<Note>
+This hook never prevents an edit or write from completing. It exits with code `0` in all cases. Choosing option 3 ("proceed and accept the risk") simply means continuing — no additional action is required.
+</Note>
+
+If the VDB is unreachable or the CLI is not authenticated, the hook exits silently and the edit proceeds without any output.
+
+## Requirements
+
+- `jq` installed and in `PATH`
+- `vulnetix` CLI installed and authenticated (`vulnetix auth login`)
+
+See [Hooks Overview](/hooks/overview) for registration and disable instructions.

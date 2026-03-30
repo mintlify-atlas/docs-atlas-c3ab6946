@@ -1,0 +1,121 @@
+---
+title: "Post-Install Scan"
+description: "Automatically scans manifests after dependency install commands complete."
+---
+
+The post-install scan hook fires after Claude runs a dependency install command. It identifies the relevant manifest files, runs `vulnetix scan` to produce a CycloneDX SBOM, and reports any vulnerabilities found in the newly installed dependencies.
+
+## Trigger
+
+| Field | Value |
+|---|---|
+| Event | `PostToolUse` |
+| Matcher | `Bash` |
+| Condition | `tool_input.command` contains a known install pattern |
+| Timeout | 120 s |
+
+## Detected install commands
+
+The hook matches against `tool_input.command` using substring matching. Any command containing one of these patterns fires the hook:
+
+| Package manager | Matched patterns |
+|---|---|
+| npm | `npm install`, `npm i `, `npm add` |
+| yarn | `yarn add`, `yarn install` |
+| pnpm | `pnpm add`, `pnpm install` |
+| pip / pip3 | `pip install`, `pip3 install` |
+| uv | `uv pip install`, `uv add` |
+| poetry | `poetry add` |
+| Go modules | `go get`, `go mod tidy` |
+| Cargo | `cargo add`, `cargo install` |
+| Bundler | `bundle install`, `bundle add` |
+| RubyGems | `gem install` |
+| Composer | `composer require`, `composer install` |
+| Maven | `mvn dependency:resolve` |
+| Gradle | `gradle dependencies` |
+
+## Manifest files scanned per command
+
+After matching the install command, the hook looks for these files on disk:
+
+| Command prefix | Manifests checked |
+|---|---|
+| `npm`, `yarn`, `pnpm` | `package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` |
+| `pip`, `uv`, `poetry` | `requirements.txt`, `Pipfile.lock`, `poetry.lock`, `uv.lock`, `pyproject.toml` |
+| `go` | `go.mod`, `go.sum` |
+| `cargo` | `Cargo.toml`, `Cargo.lock` |
+| `bundle`, `gem` | `Gemfile`, `Gemfile.lock` |
+| `composer` | `composer.json`, `composer.lock` |
+| `mvn`, `gradle` | `pom.xml`, `build.gradle`, `gradle.lockfile` |
+
+Only files that exist in the current working directory are scanned.
+
+## What it does
+
+<Steps>
+  <Step title="Match the command">
+    Reads `tool_input.command` from stdin and checks it against all install patterns. Exits immediately if no pattern matches.
+  </Step>
+  <Step title="Locate manifests">
+    Resolves the manifest file list for the matched command prefix and filters to files present on disk.
+  </Step>
+  <Step title="Check CLI and auth">
+    Searches for the `vulnetix` binary and verifies that `vulnetix vdb status` returns a healthy API and authenticated session. Exits silently if either check fails.
+  </Step>
+  <Step title="Run scan per manifest">
+    For each manifest file, runs:
+
+    ```bash
+    vulnetix scan --file <manifest> -f cdx17
+    ```
+
+    This produces a CycloneDX 1.7 SBOM with embedded vulnerability data.
+  </Step>
+  <Step title="Persist SBOM">
+    The scan output is written to:
+
+    ```
+    .vulnetix/scans/<manifest-name>.<YYYYMMDDTHHMMSSZ>.cdx.json
+    ```
+
+    For example, a `package.json` scan at 10:23:44 on 2025-01-15 produces:
+
+    ```
+    .vulnetix/scans/package.json.20250115T102344Z.cdx.json
+    ```
+  </Step>
+  <Step title="Report vulnerabilities">
+    If any vulnerabilities are found, a `systemMessage` is output listing each finding with its ID, severity, and affected package.
+  </Step>
+</Steps>
+
+## Output format
+
+```
+Vulnetix post-install scan: 3 vulnerabilities detected after `npm install`:
+
+* CVE-2021-23337 (high) — lodash@4.17.20
+* CVE-2020-28500 (medium) — lodash@4.17.20
+* GHSA-jf85-cpcp-j695 (critical) — minimist@1.2.5
+
+Run `/vulnetix:fix <vuln-id>` to see remediation options or `/vulnetix:exploits <vuln-id>` for exploit analysis.
+```
+
+If no vulnerabilities are found, no output is produced.
+
+## Timeout and blocking
+
+<Note>
+The hook timeout is 120 seconds. For large dependency trees, scanning all manifests may approach this limit. The hook still exits with code `0` even if the timeout is reached — it never blocks the install result from being applied.
+</Note>
+
+## SBOM format
+
+Scans use CycloneDX 1.7 (`-f cdx17`). The persisted files can be used as input to other Vulnetix commands or imported into external vulnerability management tooling.
+
+## Requirements
+
+- `jq` installed and in `PATH`
+- `vulnetix` CLI installed and authenticated (`vulnetix auth login`)
+
+See [Hooks Overview](/hooks/overview) for registration and disable instructions.

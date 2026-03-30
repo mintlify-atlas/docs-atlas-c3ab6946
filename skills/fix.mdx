@@ -1,0 +1,199 @@
+---
+title: "Fix Intelligence"
+description: "Get concrete fix options and apply remediation for a vulnerability in your repository."
+---
+
+Run `/vulnetix:fix` to fetch fix data from the Vulnetix VDB, analyze your repository's dependencies, and apply targeted remediation. The skill proposes the best available fix based on your installed version and the dependency relationship, backs up your files, verifies the change with a dry run, and re-scans to confirm the vulnerability is resolved.
+
+```bash
+/vulnetix:fix <vuln-id>
+```
+
+## Fix categories
+
+The skill categorizes every available fix from A0 (best) to D (informational) and presents them in priority order. Each option includes a Safe Harbour confidence score.
+
+| Category | Name | When it applies |
+|----------|------|-----------------|
+| **A0** | Inline as first-party code | The vulnerable portion is small, open-source, and used in limited ways — the skill extracts only the functions you need and creates a first-party module |
+| **A** | Version bump | A patched version is available in the ecosystem registry |
+| **B** | Patch | A source patch or distribution-maintained patch is available |
+| **C** | Workaround | No fix is available yet — configuration changes, input validation, or selective imports reduce exposure |
+| **D** | Advisory guidance | Informational links, CISA KEV due dates, vendor advisories, and community discussion |
+
+<Note>
+  Category A0 (inlining) is only proposed when all four conditions are met: the library is open-source with a compatible license, the source is publicly available, the portion you use is small (roughly under 200 lines), and the used functionality is self-contained. When viable, it eliminates the upstream dependency entirely.
+</Note>
+
+## Safe Harbour confidence score
+
+Every fix option includes a Safe Harbour confidence score expressed as a decimal from 0.00 to 1.00, where 1.00 represents 100% confidence that the fix resolves the vulnerability without introducing regressions or breaking changes.
+
+| Tier | Range | Typical scenario |
+|------|-------|-----------------|
+| High | > 0.90 | Patch-level bump in the same minor version, official registry release, minimal API surface change |
+| Reasonable | 0.35–0.90 | Minor version bump, distro-repackaged patch, some API changes but backward-compatible |
+| Low | < 0.35 | Major version jump, unofficial patch, cherry-picked untagged commit, significant API changes |
+
+**Factors that adjust confidence:**
+
+- Registry-published release with changelog: +0.15
+- Distro-maintained patch (Debian, Ubuntu, RHEL): +0.10
+- Upstream commit hash verified in release tag: +0.10
+- Major version jump: −0.25
+- No test suite to validate: −0.15
+- Transitive dependency (indirect control): −0.10
+- Built from source with untagged commit: −0.20
+
+## Version reporting
+
+Every report includes full version and provenance information:
+
+```text
+Package: log4j-core
+Current Version: 2.14.1 (source: lockfile: pom.xml)
+Fix Target: 2.17.1 (source: registry: Maven Central)
+Safe Harbour: 0.82 (Reasonable confidence)
+```
+
+Version source is always disclosed. The skill first checks the lockfile (most authoritative), then the manifest, then installed artifacts on the filesystem, and reports `Unknown` only if none of these sources can be read.
+
+## Fix workflow
+
+<Steps>
+  <Step title="Load vulnerability memory and prior context">
+    The skill reads `.vulnetix/memory.yaml` and any CycloneDX SBOMs in `.vulnetix/scans/`. If the vulnerability was previously seen, its prior status, decision, and CWSS priority are displayed before proceeding. If a Dependabot PR already exists for this upgrade, the skill surfaces it at this stage.
+  </Step>
+
+  <Step title="Fetch fix data from the VDB">
+    Both V1 and V2 endpoints are queried:
+
+    ```bash
+    vulnetix vdb fixes "$VULN_ID" -o json
+    vulnetix vdb fixes "$VULN_ID" -o json -V v2
+    ```
+
+    The V2 response includes registry fixes, distribution patches, and source-level fixes with commit hashes and registry URLs. Vulnerability context (affected version ranges, CVSS, CISA KEV due date) is fetched separately:
+
+    ```bash
+    vulnetix vdb vuln "$VULN_ID" -o json
+    vulnetix vdb affected "$VULN_ID" -o json -V v2
+    ```
+  </Step>
+
+  <Step title="Scan repository dependencies">
+    The skill globs for all manifest and lockfiles across the entire project tree, including monorepo structures and gitignored directories like `node_modules/` and `.venv/`. It determines:
+
+    - Whether the vulnerable package is installed (exact name match)
+    - What version is installed (lockfile, manifest, and filesystem-installed version are all checked — discrepancies are reported)
+    - Whether it is a direct or transitive dependency
+    - Which import/require statements reference the package
+  </Step>
+
+  <Step title="Evaluate inlining (A0)">
+    Before proposing a version bump, the skill checks whether the dependency can be replaced with first-party code. If the criteria are met, it fetches the relevant source from the upstream repository using WebFetch, extracts only the functions your application uses, preserves the original license attribution, and proposes writing them as a local module.
+  </Step>
+
+  <Step title="Present fix options">
+    All available fixes (A0–D) are presented with Safe Harbour scores, version details, and risk assessments. A version table for Option A includes:
+
+    | Current Version | Version Source | Target Version | Fix Source | Safe Harbour | Breaking Changes? | Manifest File |
+    |-----------------|----------------|----------------|------------|-------------|-------------------|---------------|
+    | 2.14.1 | Lockfile: pom.xml | 2.17.1 | Registry: Maven Central | 0.82 (Reasonable) | Minor API changes | pom.xml |
+  </Step>
+
+  <Step title="Back up files">
+    Before making any changes, the skill copies all affected lockfiles and manifests to `*.vulnetix-backup` files:
+
+    ```bash
+    cp package-lock.json package-lock.json.vulnetix-backup
+    cp pom.xml pom.xml.vulnetix-backup
+    ```
+
+    The backup location is reported so you know exactly how to restore if needed.
+  </Step>
+
+  <Step title="Apply the fix">
+    The skill edits the manifest file with the target version, handles version conflict resolution (using `overrides`, `resolutions`, `[patch]`, or `<dependencyManagement>` as appropriate for the ecosystem), and where possible refactors imports to load only the specific submodules your code uses — reducing the attack surface.
+  </Step>
+
+  <Step title="Dry-run verification">
+    After editing, the skill runs the package manager in check mode to confirm the dependency resolution succeeds without actually modifying installed packages:
+
+    ```bash
+    npm install --dry-run   # npm
+    go mod tidy -v          # Go
+    cargo check             # Rust
+    mvn dependency:resolve  # Maven
+    ```
+
+    If the dry run fails due to a version conflict, the skill diagnoses the issue, adjusts constraints, or reports the conflict with suggested alternatives.
+  </Step>
+
+  <Step title="Post-fix re-scan">
+    After applying the fix, the skill runs your test suite (detected from the manifest) and re-scans the manifest to verify the vulnerability is resolved:
+
+    ```bash
+    mkdir -p .vulnetix/scans
+    vulnetix scan --file <manifest> -f cdx17 > .vulnetix/scans/<manifest>.cdx.json
+    ```
+
+    The re-scan result and test outcome are included in the final report.
+  </Step>
+
+  <Step title="Update vulnerability memory">
+    `.vulnetix/memory.yaml` is updated with the new version, fix source, and Safe Harbour score. The entry status is set to `fixed` and the decision is recorded as `fix-applied`. An event is appended to the history log. The SBOM path for the re-scan is stored in the `discovery.sbom` field for future reference.
+  </Step>
+</Steps>
+
+## Rollback
+
+If the fix cannot be completed, the skill restores from backups automatically:
+
+```bash
+mv package-lock.json.vulnetix-backup package-lock.json
+```
+
+It reports exactly what failed and why, and suggests alternative approaches.
+
+## Recording decisions
+
+If you choose not to apply the fix, the skill records your decision in `.vulnetix/memory.yaml` using VEX-compatible status values:
+
+| You say | Status recorded |
+|---------|----------------|
+| "Apply the fix" | Fixed |
+| "We'll accept this risk" | Vulnerable — risk accepted |
+| "This doesn't affect us" | Not affected |
+| "We'll fix this later" | Vulnerable — fix planned |
+| "We have a workaround" | Not affected — mitigated |
+| "We removed the dependency" | Not affected — component removed |
+| "Our WAF handles it" | Not affected — handled by infrastructure |
+
+## Example usage
+
+```bash
+/vulnetix:fix CVE-2021-44228
+```
+
+```bash
+/vulnetix:fix GHSA-jfh8-c2jp-5v3q
+```
+
+<Tip>
+  If Dependabot has an open PR for this upgrade, the skill surfaces it at Step 1 and suggests reviewing and merging that PR instead of making manual edits. This avoids duplicate changes and leverages Dependabot's existing CI validation.
+</Tip>
+
+## Related skills
+
+<CardGroup cols={2}>
+  <Card title="Exploit analysis" icon="bug" href="/skills/exploits">
+    Understand the threat before applying a fix — CWSS priority, PoC analysis, and threat model.
+  </Card>
+  <Card title="Remediation plan" icon="list-check" href="/skills/remediation">
+    Get a V2 context-aware remediation plan with CWE guidance and verification steps.
+  </Card>
+  <Card title="Vulnerability lookup" icon="circle-info" href="/skills/vuln">
+    Look up affected version ranges and CVSS scores before deciding on a fix.
+  </Card>
+</CardGroup>

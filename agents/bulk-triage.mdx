@@ -1,0 +1,132 @@
+---
+title: "Bulk Triage Agent"
+description: "Triage multiple vulnerabilities in parallel with CWSS priority scoring and a consolidated report."
+---
+
+The `bulk-triage` agent analyzes a list of vulnerabilities in parallel, scores each with CWSS priority weighting, and produces a consolidated markdown report sorted from P1 (act now) to P4 (track it). It is designed to handle backlog triage, post-scan reviews, and batch remediation planning without requiring you to investigate each CVE manually.
+
+## Invoking the agent
+
+Mention `bulk-triage` in any message or invoke it explicitly:
+
+```
+bulk-triage CVE-2021-44228 CVE-2024-1234 GHSA-jfh8-3a1q-hjz9
+```
+
+If you provide no IDs, the agent reads `.vulnetix/memory.yaml` and triages all entries with `status: under_investigation` or `status: affected` that do not yet have a CWSS score.
+
+<Note>
+When more than 20 vulnerabilities are in scope, the agent focuses on the top 20 by estimated severity and lists the remainder without full analysis.
+</Note>
+
+## What the agent does
+
+The agent runs up to 15 turns (`maxTurns: 15`, effort `medium`) and uses Bash, Read, Glob, Grep, Edit, Write, and WebFetch.
+
+<Steps>
+  <Step title="Gather vulnerability IDs">
+    Collect IDs from the user message, or read `.vulnetix/memory.yaml` for entries with `status: under_investigation` or `status: affected` that have no CWSS priority score yet.
+  </Step>
+  <Step title="Analyze each vulnerability">
+    For every ID, run both commands and extract severity, EPSS, CISA KEV status, exploit count, and affected package:
+
+    ```bash
+    vulnetix vdb vuln "<VULN_ID>" -o json
+    vulnetix vdb exploits "<VULN_ID>" -o json
+    ```
+
+    Vulnerabilities are processed in parallel where possible. If a VDB query fails for one ID, the agent skips it, notes the failure, and continues.
+  </Step>
+  <Step title="Check repository impact">
+    For each vulnerability, determine whether the affected package is present in the repo:
+
+    - **Glob** — find manifest files (`package.json`, `requirements.txt`, `go.mod`, `Cargo.toml`, `pom.xml`, `Gemfile`, `composer.json`, etc.)
+    - **Grep** — search for the affected package name within those manifests
+    - Result: `direct dependency`, `transitive`, or `not found`
+  </Step>
+  <Step title="Calculate CWSS priority">
+    Score each vulnerability using five weighted factors (see [CWSS scoring table](#cwss-scoring) below) and assign a priority tier.
+  </Step>
+  <Step title="Check Dependabot context">
+    If `gh` CLI is authenticated (`gh auth status 2>/dev/null` succeeds), query for open Dependabot alerts and associated PRs. If `gh` is unavailable, this step is skipped silently.
+
+    ```bash
+    gh api repos/{owner}/{repo}/dependabot/alerts \
+      --jq '[.[] | select(.security_advisory.cve_id == "<VULN_ID>")] | first'
+    ```
+  </Step>
+  <Step title="Produce triage report">
+    Output a consolidated markdown report sorted P1 → P4 (see [report format](#report-format) below).
+  </Step>
+  <Step title="Update memory file">
+    For each analyzed vulnerability, update `.vulnetix/memory.yaml`:
+
+    - Set or update the `severity` field
+    - Append a `history` entry: `event: bulk-triage` with a summary of findings
+
+    The agent does **not** change `status` or `decision` — those require explicit user input.
+  </Step>
+</Steps>
+
+## CWSS scoring
+
+Priority is calculated as a weighted composite of five factors.
+
+| Factor | Weight | Scoring |
+|--------|--------|---------|
+| Technical Impact | 25% | RCE = 100, Privilege escalation = 90, Data exfiltration = 85, Tampering = 70, DoS = 40 |
+| Exploitability | 25% | EPSS × 100, +20 if Metasploit module, +15 if verified PoC, +15 if CISA KEV |
+| Exposure | 15% | Network + public = 100, Network + internal = 70, Adjacent = 50, Local = 30 |
+| Complexity | 15% | Low complexity + no auth + no interaction = 100; reduced for each additional barrier |
+| Repo Relevance | 20% | Direct dep + reachable = 100, Direct + unknown = 70, Transitive = 40, Not found = 0 |
+
+**Priority = weighted sum → P1 (≥ 80), P2 (60–79), P3 (40–59), P4 (< 40)**
+
+## Report format
+
+```
+## Vulnerability Triage Report
+
+Analyzed: N vulnerabilities | Date: YYYY-MM-DD
+
+### P1 — Act Now
+
+| Vuln ID | Package | Severity | EPSS | Exploits | In Repo? | Dependabot |
+|---------|---------|----------|------|----------|----------|------------|
+| CVE-... | express | Critical | 0.97 | 5 (Metasploit) | Yes (direct) | Alert #42 open |
+
+**Recommended action:** `/vulnetix:fix CVE-...`
+
+### P2 — Plan This Sprint
+
+| ... |
+
+### P3 — Schedule It
+
+| ... |
+
+### P4 — Track It
+
+| ... |
+
+### Summary
+
+- P1: N (immediate action required)
+- P2: N (plan for this sprint)
+- P3: N (schedule when convenient)
+- P4: N (monitor, no action needed)
+```
+
+Each table row links to a `/vulnetix:fix` or `/vulnetix:exploits` command for deeper investigation.
+
+## Memory file updates
+
+The agent updates `.vulnetix/memory.yaml` after analysis. It sets `severity` and appends to `history`, but it deliberately avoids changing `status` or `decision` — those fields represent human decisions and require explicit user confirmation.
+
+If a vulnerability has no existing entry, a new one is created with `status: under_investigation`.
+
+For the full memory file schema, see [/reference/memory-file](/reference/memory-file).
+
+<Warning>
+The agent reads `.vulnetix/memory.yaml` but only writes `severity` and `history` entries. To change a vulnerability's status (e.g., mark it fixed or risk-accepted), use `/vulnetix:fix` or respond explicitly to the agent's recommendations.
+</Warning>

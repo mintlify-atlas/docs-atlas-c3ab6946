@@ -1,0 +1,156 @@
+---
+title: "Vulnerability Lookup"
+description: "Look up vulnerability details or list all vulnerabilities for a package."
+---
+
+Run `/vulnetix:vuln` to retrieve structured vulnerability intelligence from the Vulnetix VDB. The skill operates in two modes depending on the argument you provide.
+
+```bash
+/vulnetix:vuln <vuln-id or package-name>
+```
+
+## Two modes
+
+**Vuln lookup mode** — pass a vulnerability identifier (CVE, GHSA, or any of the 78+ formats). The skill retrieves full vulnerability details including aliases, CVSS scores, EPSS probability, CISA KEV status, affected version ranges, and repository impact.
+
+**Package vulns mode** — pass a package name (e.g., `express`, `log4j-core`, `requests`). The skill lists all known vulnerabilities for that package, cross-references against your installed version, and marks each one as "Affects You?" based on the vulnerable range.
+
+If the argument is ambiguous, the skill tries vuln lookup mode first and falls back to package vulns mode automatically if no vulnerability ID is matched.
+
+## Supported identifier formats
+
+The VDB accepts 78+ identifier formats across all major sources:
+
+<AccordionGroup>
+  <Accordion title="Global standards">
+    `CVE-*` · `GHSA-*` · `OSV-*` · `GSD-*` · `GCVE-*` · `EUVD-*`
+  </Accordion>
+  <Accordion title="Ecosystem-specific">
+    `PYSEC-*` (Python) · `GO-*` (Go) · `RUSTSEC-*` (Rust) · `RHSA-*` (Red Hat) · `DSA-*` · `DLA-*` (Debian) · `USN-*` (Ubuntu) · `ALSA-*` · `RLSA-*` · `MGASA-*` · `OPENSUSE-*` · `FreeBSD-*` · `BIT-*`
+  </Accordion>
+  <Accordion title="Commercial and research sources">
+    `SNYK-*` · `ZDI-*` · `MSCVE-*` · `MSRC-*` · `TALOS-*` · `EDB-*` · `VDB-*` · `WORDFENCE-*` · `PATCHSTACK-*` · `MFSA*` · `JVNDB-*` · `CNVD-*` · `BDU:*` · `HUNTR-*`
+  </Accordion>
+</AccordionGroup>
+
+## Vuln lookup mode output
+
+When you pass a vulnerability ID, the skill returns a structured summary:
+
+**Identity block:**
+
+```text
+CVE-2021-44228 (GHSA-jfh8-c2jp-5v3q, ...)
+Apache Log4j2 JNDI injection vulnerability allowing remote code execution.
+Published: 2021-12-09  |  Modified: 2021-12-28
+```
+
+**Severity table:**
+
+| Metric | Score | Vector |
+|--------|-------|--------|
+| CVSS v3.1 | 10.0 (Critical) | AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H |
+| CVSS v4.0 | 10.0 (Critical) | — |
+| EPSS | 0.97 (97% chance of exploitation within 30 days) | — |
+| CISA KEV | Listed (deadline: 2021-12-24) | — |
+
+**Affected packages:**
+
+| Package | Ecosystem | Vulnerable Range | Fixed In |
+|---------|-----------|-----------------|----------|
+| log4j-core | maven | < 2.17.1 | 2.17.1 |
+
+**Repository impact:**
+
+| Package | Installed Version | Source | Affected? | Relationship |
+|---------|------------------|--------|-----------|-------------|
+| log4j-core | 2.14.1 | lockfile: pom.xml | Yes (in range) | Direct |
+
+If no affected packages are found in your repository: "No affected packages detected in this repository."
+
+**References** — top advisory and reference URLs from the VDB response.
+
+**Next steps** — suggested follow-on commands based on what was found.
+
+## Package vulns mode output
+
+When you pass a package name, the skill detects your installed version and lists all known vulnerabilities:
+
+```text
+Vulnerabilities for express@4.17.1 (from lockfile: package-lock.json)
+Total: 5 known vulnerabilities (2 affect your version)
+
+| # | ID              | Severity | Affects You? | Fixed In | Status     | EPSS  |
+|---|-----------------|----------|-------------|----------|------------|-------|
+| 1 | CVE-2024-43796  | medium   | Yes         | 4.19.2   | —          | 0.04  |
+| 2 | CVE-2024-29041  | medium   | Yes         | 4.19.1   | —          | 0.03  |
+| 3 | CVE-2022-24999  | high     | No (>=4.18) | 4.18.0   | Fixed      | 0.12  |
+```
+
+**Summary line:** `2 of 5 affect your version — 0 critical, 1 high, 1 medium`
+
+If the results are paginated, the skill shows: "Showing 1–20 of 47. Say 'next page' or 'page 3' for more."
+
+## Version detection
+
+Both modes resolve the currently installed version using the same priority chain as other skills:
+
+1. **User-supplied** — version explicitly stated in the message
+2. **Lockfile** — `package-lock.json`, `yarn.lock`, `poetry.lock`, `Cargo.lock`, `go.sum`, etc.
+3. **Manifest file** — `package.json`, `requirements.txt`, `go.mod`, `Cargo.toml`, etc.
+4. **Installed artifacts** — `node_modules/<pkg>/package.json`, `pip show <pkg>`, `go list -m`, etc.
+
+The source is always disclosed: `4.17.1 (from lockfile: package-lock.json)` or `^4.17.0 (from manifest: package.json — constraint, not exact)`.
+
+## Vulnerability memory
+
+The skill reads `.vulnetix/memory.yaml` at startup and surfaces prior history:
+
+- **Vuln lookup mode** — if the vulnerability was seen before, its current status, decision, and CWSS priority are shown before the fresh lookup.
+- **Package vulns mode** — if any vulnerability for the package is already tracked, the known history is shown upfront.
+
+After the lookup, the skill updates the memory file:
+
+- **Vuln lookup mode** — if no entry exists, one is created with `status: under_investigation`. If an entry exists, aliases and severity are updated without changing your decision.
+- **Package vulns mode** — stub entries are created only for vulnerabilities that affect your installed version, to avoid bloating the memory file.
+
+## Example usage
+
+**Look up a specific vulnerability:**
+
+```bash
+/vulnetix:vuln CVE-2021-44228
+```
+
+**Look up using a GHSA identifier:**
+
+```bash
+/vulnetix:vuln GHSA-jfh8-c2jp-5v3q
+```
+
+**List all vulnerabilities for a package:**
+
+```bash
+/vulnetix:vuln express
+```
+
+```bash
+/vulnetix:vuln log4j-core
+```
+
+## Related skills
+
+<CardGroup cols={2}>
+  <Card title="Exploit analysis" icon="bug" href="/skills/exploits">
+    Run after vuln lookup to get PoC analysis, CWSS priority, and threat modeling.
+  </Card>
+  <Card title="Fix intelligence" icon="wrench" href="/skills/fix">
+    Apply remediation once you have identified an affected vulnerability.
+  </Card>
+  <Card title="Exploit search" icon="magnifying-glass" href="/skills/exploits-search">
+    Discover all exploited vulnerabilities in your ecosystem rather than looking up a single ID.
+  </Card>
+  <Card title="Remediation plan" icon="list-check" href="/skills/remediation">
+    Get a context-aware plan with verification steps for a specific vulnerability.
+  </Card>
+</CardGroup>

@@ -1,0 +1,206 @@
+---
+title: "Remediation Planning"
+description: "Get a context-aware remediation plan with verification steps for a vulnerability."
+---
+
+Run `/vulnetix:remediation` to generate a comprehensive remediation plan for a specific vulnerability. The skill auto-detects your repository's ecosystem, package manager, installed versions, container images, and OS, then queries the Vulnetix VDB V2 remediation endpoint to produce targeted guidance including registry upgrades, source patches, distribution advisories, workarounds, CWE-specific remediation strategies, live threat intelligence, and per-package-manager verification commands.
+
+```bash
+/vulnetix:remediation <vuln-id>
+```
+
+## How this differs from `/vulnetix:fix`
+
+Both skills help you address vulnerabilities, but they serve different purposes:
+
+| | `/vulnetix:remediation` | `/vulnetix:fix` |
+|--|------------------------|-----------------|
+| **Purpose** | Planning and advisory | Apply changes |
+| **API version** | V2 remediation endpoint | V1 + V2 fix endpoints |
+| **Extra data** | CrowdSec live threat intelligence, CWE-specific strategies, workaround effectiveness scores, SSVC decision support, per-package-manager verification commands | Dependency inlining evaluation, import refactoring, dry-run verification |
+| **Container support** | Yes — detects Dockerfile/Containerfile and fetches OS-specific distribution patches | No |
+| **Applies changes** | Proposes manifest edits, always asks before applying | Immediately applies the preferred fix |
+
+<Note>
+  `/vulnetix:remediation` always asks before applying any changes — it is a planning skill first. If you want changes applied immediately, use `/vulnetix:fix`.
+</Note>
+
+## What it produces
+
+The skill renders a structured remediation report with the following sections:
+
+### Vulnerability summary
+
+```text
+CVE-2021-44228 — Apache Log4j2 JNDI injection
+Remote code execution via JNDI lookup in log messages. Affects log4j-core 2.0–2.14.x.
+Severity: 10.0 (Critical)  |  EPSS: 0.97
+```
+
+### Threat activity
+
+When CrowdSec live exploitation data is available:
+
+```text
+Live Exploitation: Active
+Sightings: 50,000 from 12,000 unique IPs
+Last seen: 2024-01-14
+Source countries: US, CN, RU
+MITRE techniques: Can run arbitrary commands, Attackable from the internet
+```
+
+<Warning>
+  If CrowdSec sightings are active, the skill flags this prominently. Active live exploitation is the strongest available signal to prioritize a fix.
+</Warning>
+
+### Registry fixes
+
+| Ecosystem | Package | Current | Fix Version | Verified | Confidence | Registry |
+|-----------|---------|---------|-------------|----------|------------|----------|
+| maven | log4j-core | 2.14.1 | 2.17.1 | Yes | High | Maven Central |
+
+Confidence tiers follow the same Safe Harbour scale as `/vulnetix:fix`:
+
+- **High** (> 0.90) — patch-level bump, official registry release
+- **Reasonable** (0.35–0.90) — minor version bump, backward-compatible
+- **Low** (< 0.35) — major version bump, significant API changes
+
+### Source fixes
+
+When an upstream commit is available but no registry release exists yet:
+
+```text
+Upstream fix: https://github.com/apache/logging-log4j2/commit/abc123
+  SHA: abc123...
+  Author: Apache Log4j Team
+  Message: Fix JNDI injection vulnerability
+  Repository health: active (commit frequency high, 45 contributors)
+```
+
+### Distribution patches
+
+When a Dockerfile or Containerfile is detected, the skill auto-detects the base image (for example `node:18-alpine`) and fetches OS-specific patches:
+
+| Distro | Patch ID | Affected Packages | Priority |
+|--------|----------|-------------------|----------|
+| Ubuntu 22.04 | USN-5192-1 | liblog4j2-java | High |
+
+### Workarounds
+
+When no immediate fix is available, the skill presents interim mitigations with effectiveness scores:
+
+```text
+Workaround: Set LOG4J_FORMAT_MSG_NO_LOOKUPS=true
+  Effectiveness: 85/100
+  Applicable versions: 2.10.0–2.14.1
+  Requires restart: Yes
+  Verification: grep -r "LOG4J_FORMAT_MSG_NO_LOOKUPS" <config path>
+```
+
+### CWE-specific guidance
+
+The skill includes weakness-specific remediation strategies from the VDB:
+
+```text
+CWE-502: Deserialization of Untrusted Data
+Remediation strategy:
+  Avoid deserializing data from untrusted sources. Use safe alternatives
+  or implement allowlists for deserializable types.
+
+Verification guidance:
+  Search for ObjectInputStream, readObject, and similar deserialization
+  calls in your codebase.
+```
+
+### Verification steps
+
+Per-package-manager commands to confirm the fix was applied:
+
+```text
+Verify the fix:
+  npm:   npm audit --json | jq '.vulnerabilities["log4j-core"]'
+  maven: mvn dependency:tree | grep log4j
+  pip:   pip show log4j | grep Version
+```
+
+## Context auto-detection
+
+The skill automatically populates all context flags from your repository before calling the V2 API:
+
+| Context | Detected from |
+|---------|--------------|
+| Ecosystem | Manifest files (`package.json`, `go.mod`, `pom.xml`, etc.) |
+| Package name | VDB response or `.vulnetix/memory.yaml` |
+| Current version | Lockfile → manifest → installed artifacts |
+| Package manager | Manifest file type (e.g., `yarn.lock` → yarn, `poetry.lock` → poetry) |
+| Container image | `Dockerfile` or `Containerfile` `FROM` directive |
+| OS | `/etc/os-release` or inferred from container base image |
+
+Passing more context produces more specific guidance. The skill constructs a PURL when ecosystem, name, and version are all known: `pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1`.
+
+## Example usage
+
+**Basic remediation plan:**
+
+```bash
+/vulnetix:remediation CVE-2021-44228
+```
+
+**With full package context (auto-populated from repo):**
+
+```bash
+# The skill automatically builds this command internally:
+vulnetix vdb remediation plan CVE-2021-44228 -V v2 \
+  --ecosystem maven --package-name log4j-core --current-version 2.14.1 \
+  --package-manager maven --include-guidance --include-verification-steps -o json
+```
+
+**With container context:**
+
+```bash
+# When a Dockerfile is detected with FROM node:18-alpine:
+vulnetix vdb remediation plan CVE-2024-XXXXX -V v2 \
+  --ecosystem npm --package-name express --current-version 4.17.1 \
+  --container-image "node:18-alpine" --include-guidance --include-verification-steps -o json
+```
+
+## Vulnerability memory
+
+The skill reads `.vulnetix/memory.yaml` at startup and shows prior status, CWSS priority, and decisions before presenting the plan. After completing the plan, it writes:
+
+- `versions.fixed_in` — from the registry fix data
+- `severity` and `safe_harbour` — from CVSS data and fix confidence
+- `aliases` — merged with any newly discovered aliases
+- An appended history event: `event: remediation-plan`
+
+Status and decision fields are not changed unless you explicitly make a decision during the conversation.
+
+## Actionable next steps
+
+At the end of the report, the skill presents concrete actions:
+
+- If a registry fix is available: exact manifest diff in the same format as `/vulnetix:fix`, with an offer to apply it.
+- If only a source fix exists: links to the upstream commit or PR, with a note that a registry release is pending.
+- If only workarounds exist: the workaround steps with effectiveness score and a note that no patch is available yet.
+- If a distribution patch applies: the exact package manager command (e.g., `apt-get install --only-upgrade <package>`).
+
+<Tip>
+  If Dependabot has an open PR for this upgrade, the skill notes it: "Dependabot PR #N already proposes this upgrade — consider reviewing and merging it." Merging the existing PR is preferred over making manual edits.
+</Tip>
+
+## Related skills
+
+<CardGroup cols={2}>
+  <Card title="Fix intelligence" icon="wrench" href="/skills/fix">
+    Apply the fix immediately without the advisory workflow.
+  </Card>
+  <Card title="Exploit analysis" icon="bug" href="/skills/exploits">
+    Understand the threat model before deciding on a remediation approach.
+  </Card>
+  <Card title="Vulnerability lookup" icon="circle-info" href="/skills/vuln">
+    Look up CVSS scores, EPSS, and affected versions before planning remediation.
+  </Card>
+  <Card title="Exploit search" icon="magnifying-glass" href="/skills/exploits-search">
+    Discover related vulnerabilities in your ecosystem after addressing this one.
+  </Card>
+</CardGroup>

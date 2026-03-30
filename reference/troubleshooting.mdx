@@ -1,0 +1,100 @@
+---
+title: "Troubleshooting"
+description: "Solutions for common issues with the Vulnetix Claude Code Plugin."
+---
+
+<AccordionGroup>
+  <Accordion title="Hook not triggering">
+    The pre-commit scan hook or manifest edit gate is not firing.
+
+    1. Run `/plugins` and confirm the `vulnetix` plugin is listed and enabled.
+    2. Run `/hooks` and verify that the hooks are registered (pre-commit, manifest-edit, post-install, session-start, session-stop, vuln-context-inject).
+
+    If the plugin is enabled but hooks are missing, remove and re-add the plugin:
+
+    ```
+    /plugin remove vulnetix
+    /plugin add ~/claude-code-plugin/vulnetix
+    ```
+  </Accordion>
+
+  <Accordion title="API unavailable or not authenticated">
+    Skills or commands return an authentication error or cannot reach the VDB.
+
+    1. Check connectivity and API status:
+
+    ```bash
+    vulnetix vdb status
+    ```
+
+    2. If unauthenticated, log in:
+
+    ```bash
+    vulnetix auth login
+    ```
+
+    See the [CLI documentation](https://docs.cli.vulnetix.com/) for all authentication options.
+  </Accordion>
+
+  <Accordion title="Skill commands not working">
+    Use the colon syntax when invoking skills and commands:
+
+    ```
+    /vulnetix:fix CVE-2021-44228
+    ```
+
+    The slash-space syntax (`/vulnetix fix`) is not valid. Every skill and command must use the colon form: `/vulnetix:<name>`.
+  </Accordion>
+
+  <Accordion title="Scans too slow">
+    The pre-commit hook has a 30-second timeout. If scans are consistently hitting the limit:
+
+    - Stage fewer manifest files per commit, or split large commits into smaller ones.
+    - Temporarily disable the plugin while working on non-dependency changes:
+
+    ```
+    /plugin disable vulnetix
+    ```
+
+    Re-enable it when you are ready to commit dependency changes:
+
+    ```
+    /plugin enable vulnetix
+    ```
+  </Accordion>
+
+  <Accordion title="Vulnetix CLI not found">
+    The hook probes the following locations for the `vulnetix` binary: `PATH`, common Homebrew prefixes (`/usr/local/bin`, `/opt/homebrew/bin`), `~/.local/bin`, `~/go/bin`, and `~/.cargo/bin`.
+
+    If the CLI is installed but not found, your shell `PATH` may not be loaded in the hook environment. Source your shell configuration:
+
+    ```bash
+    source ~/.bashrc
+    # or
+    source ~/.zshrc
+    ```
+
+    The hook error message will indicate which file to source. After sourcing, try the commit again.
+
+    For installation instructions, see the [Vulnetix CLI documentation](https://docs.cli.vulnetix.com/).
+  </Accordion>
+
+  <Accordion title="jq not installed">
+    The hooks use `jq` to parse JSON responses from the CLI. If `jq` is missing, hooks exit silently with code 0 and no scan is performed.
+
+    Install `jq` for your platform:
+
+    ```bash
+    # macOS
+    brew install jq
+
+    # Debian / Ubuntu
+    sudo apt-get install jq
+
+    # Fedora / RHEL
+    sudo dnf install jq
+    ```
+
+    After installing, the hooks will resume normal operation on the next commit.
+  </Accordion>
+</AccordionGroup>

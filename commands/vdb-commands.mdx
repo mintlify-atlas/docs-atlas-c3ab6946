@@ -1,0 +1,186 @@
+---
+title: "VDB Commands"
+description: "Direct access to the Vulnetix VDB via slash commands — vulnerability lookup, search, and remediation."
+---
+
+The four `vdb-*` commands invoke the Vulnetix CLI directly without model reasoning (`disable-model-invocation: true`, `allowed-tools: Bash`). They are designed for fast, deterministic lookups when you already know what you want.
+
+<CardGroup cols={2}>
+  <Card title="vdb-vuln" icon="magnifying-glass" href="#vdb-vuln">
+    Look up a single vulnerability by ID
+  </Card>
+  <Card title="vdb-vulns" icon="list" href="#vdb-vulns">
+    List all vulnerabilities for a package
+  </Card>
+  <Card title="vdb-exploits-search" icon="bug" href="#vdb-exploits-search">
+    Search the exploit database with filters
+  </Card>
+  <Card title="vdb-remediation" icon="wrench" href="#vdb-remediation">
+    Get a context-aware remediation plan
+  </Card>
+</CardGroup>
+
+---
+
+## vdb-vuln
+
+Look up a single vulnerability by ID and display a structured summary.
+
+```
+/vulnetix:vdb-vuln <vuln-id>
+```
+
+Runs the following command and parses the JSON response:
+
+```bash
+vulnetix vdb vuln $ARGUMENTS -o json
+```
+
+The output includes: vulnerability ID and aliases, description, CVSS scores, EPSS probability, CISA KEV status, affected products and versions, and references.
+
+### Accepted ID formats
+
+The command accepts 78+ identifier formats:
+
+CVE, GHSA, PYSEC, GO, RUSTSEC, EUVD, OSV, GSD, VDB, GCVE, SNYK, ZDI, MSCVE, MSRC, RHSA, TALOS, EDB, WORDFENCE, PATCHSTACK, MFSA, JVNDB, CNVD, BDU, HUNTR, DSA, DLA, USN, ALSA, RLSA, MGASA, OPENSUSE, FreeBSD, BIT — and more.
+
+### Flags
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `-o, --output` | string | `pretty` | Output format: `json` or `pretty` |
+
+### Examples
+
+```
+/vulnetix:vdb-vuln CVE-2021-44228
+/vulnetix:vdb-vuln GHSA-jfh8-3a1q-hjz9
+/vulnetix:vdb-vuln RHSA-2025:1730
+```
+
+---
+
+## vdb-vulns
+
+List all known vulnerabilities for a package from the VDB.
+
+```
+/vulnetix:vdb-vulns <package>
+```
+
+Runs:
+
+```bash
+vulnetix vdb vulns $ARGUMENTS -o json
+```
+
+Output includes a table of vulnerabilities with: ID, severity, CVSS score, affected version range, fixed version, and description. Total count and pagination info are shown.
+
+### Flags
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--limit` | int | `100` | Maximum number of results to return |
+| `--offset` | int | `0` | Number of results to skip (for pagination) |
+| `-o, --output` | string | `pretty` | Output format: `json` or `pretty` |
+
+### Examples
+
+```
+/vulnetix:vdb-vulns express
+/vulnetix:vdb-vulns lodash --limit 20
+/vulnetix:vdb-vulns moment --offset 100
+```
+
+---
+
+## vdb-exploits-search
+
+Search for exploits across all vulnerabilities in the VDB. Supports filtering by ecosystem, severity, EPSS, exploit source, and CISA KEV status.
+
+```
+/vulnetix:vdb-exploits-search [query]
+```
+
+Runs:
+
+```bash
+vulnetix vdb exploits search $ARGUMENTS -o json
+```
+
+Output includes a table with: CVE ID, severity, EPSS score, exploitation maturity, exploit source counts, CISA KEV status, and fix availability.
+
+### Flags
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--ecosystem` | string | — | Filter by ecosystem: `npm`, `pypi`, `maven`, `go`, `cargo`, `nuget`, `rubygems`, etc. |
+| `--source` | enum | — | Exploit source: `exploitdb`, `metasploit`, `nuclei`, `vulncheck-xdb`, `crowdsec`, `github`, `poc` |
+| `--severity` | enum | — | CVSS severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW` |
+| `--in-kev` | bool | `false` | Only show CISA Known Exploited Vulnerabilities |
+| `--min-epss` | float | — | Minimum EPSS score (0.0–1.0) |
+| `-q` | string | — | Free-text search query (CVE ID, title, description) |
+| `--sort` | enum | `recent` | Sort order: `recent`, `epss`, `severity`, `maturity` |
+| `--limit` | int | `100` | Maximum results per page (1–100) |
+| `--offset` | int | `0` | Pagination offset |
+| `-o, --output` | string | `pretty` | Output format: `json` or `pretty` |
+
+### Examples
+
+```
+/vulnetix:vdb-exploits-search --ecosystem npm --severity CRITICAL
+/vulnetix:vdb-exploits-search --in-kev --min-epss 0.7 --sort epss
+/vulnetix:vdb-exploits-search --source metasploit --ecosystem maven
+/vulnetix:vdb-exploits-search -q "remote code execution" --limit 20
+/vulnetix:vdb-exploits-search --sort maturity --ecosystem pypi
+```
+
+---
+
+## vdb-remediation
+
+Retrieve a context-aware remediation plan for a vulnerability. Supports package context, version-specific guidance, container images, and OS targets.
+
+```
+/vulnetix:vdb-remediation <vuln-id>
+```
+
+Runs:
+
+```bash
+vulnetix vdb remediation plan $ARGUMENTS -V v2 -o json
+```
+
+Output includes: vulnerability summary, registry fixes with versions, source fixes with commit details, distribution patches, workarounds with effectiveness scores, CWE guidance, verification steps, and CrowdSec threat intelligence where available.
+
+### Flags
+
+| Flag | Type | Description |
+|------|------|-------------|
+| `--ecosystem` | string | Package ecosystem (`npm`, `pypi`, `maven`, `go`, `cargo`, etc.) |
+| `--package-name` | string | Package name |
+| `--current-version` | string | Currently installed version — enables version-specific guidance |
+| `--package-manager` | string | Package manager (`npm`, `pip`, `cargo`, `maven`, `gradle`, etc.) |
+| `--purl` | string | Package URL — overrides ecosystem + package-name + version |
+| `--container-image` | string | Container image reference (e.g., `node:18-alpine`) |
+| `--os` | string | OS identifier (e.g., `ubuntu:22.04`, `debian-11`) |
+| `--vendor` | string | Vendor name for CPE matching |
+| `--product` | string | Product name for CPE matching |
+| `--registry` | string | Registry filter (`npm`, `pypi`, `maven-central`) |
+| `--include-guidance` | bool | Include CWE-specific remediation guidance |
+| `--include-verification-steps` | bool | Include verification commands per package manager |
+| `-o, --output` | string | Output format: `json` or `pretty` |
+
+### Examples
+
+```
+/vulnetix:vdb-remediation CVE-2021-44228
+/vulnetix:vdb-remediation CVE-2021-44228 --ecosystem maven --package-name log4j-core --current-version 2.14.1
+/vulnetix:vdb-remediation CVE-2021-44228 --purl "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+/vulnetix:vdb-remediation CVE-2024-XXXXX --ecosystem npm --include-guidance --include-verification-steps
+/vulnetix:vdb-remediation CVE-2024-XXXXX --container-image "node:18-alpine" --os ubuntu:22.04
+```
+
+<Tip>
+Pass `--current-version` or `--purl` to get version-specific upgrade paths rather than generic advice.
+</Tip>

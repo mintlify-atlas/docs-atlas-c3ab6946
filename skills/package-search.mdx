@@ -1,0 +1,167 @@
+---
+title: "Package Search"
+description: "Search packages and assess security risk before adding them as dependencies."
+---
+
+Run `/vulnetix:package-search` before adding a new dependency to your project. The skill searches the Vulnetix VDB for the package, checks what version is already installed in your repository, and returns a side-by-side comparison table with vulnerability counts, severity ratings, and Safe Harbour confidence scores.
+
+```bash
+/vulnetix:package-search <package-name>
+```
+
+## What it does
+
+<Steps>
+  <Step title="Detect repository ecosystems">
+    The skill globs for manifest and lockfiles (`package.json`, `go.mod`, `Cargo.toml`, `requirements.txt`, etc.) to determine which ecosystems your repository uses. If `.vulnetix/memory.yaml` already has a `manifests` section from a previous scan, that cached list is used as a starting point.
+  </Step>
+
+  <Step title="Detect currently installed version">
+    Before querying the VDB, the skill resolves the current version of the package using this priority order:
+
+    1. **User-supplied** — you explicitly stated the version in your message
+    2. **Lockfile** — the most authoritative source (`package-lock.json`, `yarn.lock`, `poetry.lock`, `Cargo.lock`, etc.)
+    3. **Manifest file** — the declared version constraint (`package.json`, `requirements.txt`, `go.mod`, etc.)
+    4. **Installed artifacts** — `node_modules/<pkg>/package.json`, `pip show <pkg>`, `go list -m`, `cargo pkgid`, etc.
+
+    If the package is not present via any of these methods, the skill reports **"Not currently installed — no existing version detected."**
+
+    Every version in the output is tagged with its source, for example: `4.17.1 (lockfile: package-lock.json)` or `^4.17.0 (manifest: package.json — constraint, not exact)`.
+  </Step>
+
+  <Step title="Search the VDB">
+    The skill runs:
+
+    ```bash
+    vulnetix vdb packages search "<package-name>" --ecosystem <detected> -o json
+    ```
+
+    The `--ecosystem` flag is added automatically when the repository uses a single ecosystem. Results from ecosystems not present in the repository are discarded.
+  </Step>
+
+  <Step title="Present the comparison table">
+    Matching packages are displayed in a table alongside their detected installed version. See the [comparison table](#comparison-table) section below for column definitions.
+  </Step>
+
+  <Step title="Propose the dependency addition">
+    The skill shows the exact manifest edit for the best candidate (lowest vulnerability count, highest Safe Harbour score) and asks whether to apply it.
+  </Step>
+</Steps>
+
+## Comparison table
+
+| Package | Ecosystem | Current Version | Latest Version | Vulnerabilities | Max Severity | Safe Harbour | Confidence | Repository |
+|---------|-----------|-----------------|----------------|-----------------|--------------|-------------|------------|------------|
+| express | npm | 4.17.1 (lockfile) | 4.18.2 | 3 | high | 0.85 | Reasonable | [link] |
+| lodash | npm | Not installed | 4.17.21 | 1 | high | 0.91 | High | [link] |
+
+**Column definitions:**
+
+- **Current Version** — the version in use in your repository, with its source in parentheses. Resolved via the priority chain in Step 2.
+- **Latest Version** — the latest available release from the ecosystem registry.
+- **Vulnerabilities** — total known vulnerabilities across all versions.
+- **Max Severity** — highest severity rating: `critical`, `high`, `medium`, or `low`.
+- **Safe Harbour** — a safety confidence percentage. The VDB API returns an integer 0–100; the skill divides it by 100 to display a 0.00–1.00 decimal (e.g., API returns `85` → displayed as `0.85`).
+- **Confidence** — a human-readable tier derived from the Safe Harbour value:
+
+| Tier | Range | Meaning |
+|------|-------|---------|
+| High | > 0.90 | Excellent security posture, strong track record |
+| Reasonable | 0.35–0.90 | Acceptable risk, minor or moderate issues |
+| Low | < 0.35 | Significant risk — use with extreme caution |
+
+- **Repository** — link to the upstream source repository.
+
+Below the table, the skill always outputs a **Version Context** summary:
+
+```text
+Version Context:
+- express: 4.17.1 → 4.18.2 (patch upgrade available) — source: package-lock.json
+- lodash: Not installed — no existing version detected
+```
+
+## Safe Harbour scoring
+
+The Safe Harbour score represents how confident the VDB is that a package is safe to use at a given version. A score of `1.00` means 100% confidence in safety. Scores below `0.35` indicate significant risk.
+
+<Warning>
+  If the latest version of a package has critical vulnerabilities, the skill warns you and recommends holding off until a patch is available. It never silently proposes a vulnerable version.
+</Warning>
+
+## Integration with vulnerability memory
+
+The skill reads `.vulnetix/memory.yaml` at startup to surface prior vulnerability history for packages in the search results.
+
+- If a package has prior entries, a **Known History** section is added showing each vulnerability ID, its current status, the decision date, and CWSS priority if available. For example: `CVE-2021-44228 — Fixed (2024-01-15)`, `CVE-2023-1234 — Risk accepted (2024-03-01), P3 (52.0)`.
+- If any PoC files are on file for a vulnerability, the output notes `N PoC(s) on file` without exposing file paths.
+- If a package has unresolved vulnerabilities at P1 or P2 priority, the skill adds a warning: **"Active exploit intelligence available — run `/vulnetix:exploits <vuln-id>` for details."**
+
+After the search, if new vulnerabilities appear in the results that are not yet tracked, the skill records them in `.vulnetix/memory.yaml` with `status: under_investigation`.
+
+## Proposing the dependency addition
+
+For the best candidate, the skill shows the concrete diff before asking for confirmation. It never applies changes without your approval.
+
+**Adding a new npm dependency:**
+
+```diff
+{
+  "dependencies": {
++   "express": "^4.18.2",
+    "other-package": "1.0.0"
+  }
+}
+```
+
+**Upgrading an existing npm dependency:**
+
+```diff
+{
+  "dependencies": {
+-   "express": "^4.17.1",
++   "express": "^4.18.2",
+    "other-package": "1.0.0"
+  }
+}
+```
+
+The proposed edit always includes a specific version — never `*` or `latest`.
+
+## Example usage
+
+**Searching for an npm package:**
+
+```bash
+/vulnetix:package-search express
+```
+
+**Searching for a PyPI package:**
+
+```bash
+/vulnetix:package-search requests
+```
+
+The skill auto-detects the ecosystem from your repository's manifest files. If the repository uses multiple ecosystems, it searches across all of them and filters results to only show matching ecosystems.
+
+<Tip>
+  If Dependabot already has a PR open for the version you want to add, the skill will note it: "Dependabot PR #N already proposes this upgrade — consider merging it instead." This avoids duplicate work.
+</Tip>
+
+## After the search
+
+The skill asks three follow-up questions:
+
+1. **Add this package?** — If yes, it applies the manifest edit and suggests running the appropriate install command (`npm install`, `pip install`, etc.).
+2. **Search for alternatives?** — Suggests 2–3 alternative package names based on repository context.
+3. **Run a deeper vulnerability check?** — For any critical or high severity findings, it suggests `/vulnetix:exploits <vuln-id>`.
+
+## Related skills
+
+<CardGroup cols={2}>
+  <Card title="Exploit analysis" icon="bug" href="/skills/exploits">
+    Analyze exploit intelligence for a specific vulnerability found during package search.
+  </Card>
+  <Card title="Fix intelligence" icon="wrench" href="/skills/fix">
+    Apply concrete remediation once you have identified a vulnerable package.
+  </Card>
+</CardGroup>

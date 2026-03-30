@@ -1,0 +1,159 @@
+---
+title: "Vulnerability Memory File"
+description: "How .vulnetix/memory.yaml tracks vulnerability decisions, scan history, and fix outcomes across sessions."
+---
+
+The memory file is a YAML file at `.vulnetix/memory.yaml` in your repository root. The plugin maintains it automatically to track every vulnerability it encounters, the decisions you make, and the outcomes of fixes — across multiple Claude Code sessions.
+
+<Note>
+The `.vulnetix/` directory is automatically added to `.gitignore`. The memory file, SBOMs, and PoC files are never committed to your repository.
+</Note>
+
+## What creates it
+
+| Action | What is written |
+|--------|----------------|
+| Pre-commit scan hook | `manifests` section — records each scanned manifest file |
+| `/vulnetix:fix` skill | `vulnerabilities` entries with version, severity, decision, and history |
+| `/vulnetix:exploits` skill | `cwss`, `threat_model`, `pocs` fields on existing entries |
+| `bulk-triage` agent | `severity` and `history` fields on existing or new entries |
+
+## Legacy migration
+
+If your repository has an older `.vulnetix-memory.yaml` file (from plugin versions before 1.1.0), the pre-commit hook automatically migrates it to `.vulnetix/memory.yaml` on the next `git commit`. The old file is removed after migration.
+
+## Schema
+
+The file has two top-level sections: `manifests` and `vulnerabilities`.
+
+### manifests
+
+Tracks each manifest file that has been scanned.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `path` | string | Relative path from the repository root |
+| `ecosystem` | string | Package ecosystem: `npm`, `pypi`, `go`, `cargo`, `maven`, `rubygems`, `composer` |
+| `last_scanned` | string | ISO 8601 UTC timestamp of the most recent scan |
+| `sbom_generated` | bool | Whether a CycloneDX SBOM was produced |
+| `sbom_path` | string | Path to the SBOM file under `.vulnetix/scans/` |
+| `vuln_count` | int | Number of vulnerabilities found in the last scan |
+| `scan_source` | string | What triggered the scan: `hook`, `fix`, `exploits`, or `package-search` |
+
+Monorepo paths use `--` as the path separator in the YAML key (e.g., `services--api--go.mod`).
+
+### vulnerabilities
+
+One entry per CVE, GHSA, or other vulnerability ID.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `aliases` | list | Other IDs for the same vulnerability (e.g., CVE and its GHSA equivalent) |
+| `package` | string | Affected package name |
+| `ecosystem` | string | Package ecosystem |
+| `discovery.date` | string | ISO 8601 UTC timestamp when first discovered |
+| `discovery.source` | string | How it was found: `manifest`, `lockfile`, `sbom`, `scan`, `user`, or `hook` |
+| `discovery.file` | string | The manifest where it was found |
+| `discovery.sbom` | string | Path to the CycloneDX SBOM from the original scan |
+| `versions.current` | string | Currently installed version |
+| `versions.current_source` | string | How the version was determined (e.g., `lockfile: package-lock.json`) |
+| `versions.fixed_in` | string | The patched version to upgrade to |
+| `versions.fix_source` | string | Where the fix comes from (registry, distro patch, commit hash) |
+| `severity` | string | `critical`, `high`, `medium`, `low`, or `unknown` |
+| `safe_harbour` | float | Confidence score 0.00–1.00 that the fix resolves the vuln without regressions |
+| `status` | string | VEX status — see [status values](#vex-status-values) below |
+| `threat_model` | object | Attack vector, tactics, and reachability (populated by `/vulnetix:exploits`) |
+| `cwss` | object | Priority score and factors (populated by `/vulnetix:exploits` or `bulk-triage`) |
+| `pocs` | list | PoC exploit sources — never executed, stored in `.vulnetix/pocs/` |
+| `dependabot` | object | Dependabot alert and PR state from GitHub (via `gh` CLI) |
+| `code_scanning` | object | CodeQL alert state from GitHub (via `gh` CLI) |
+| `secret_scanning` | object | Secret scanning alert state from GitHub (via `gh` CLI) |
+| `decision.choice` | string | The recorded decision — see [decision values](#decision-values) below |
+| `decision.reason` | string | Free-text justification for the decision |
+| `decision.date` | string | ISO 8601 UTC timestamp of the decision |
+| `history` | list | Append-only event log — never overwritten |
+
+## VEX status values
+
+The plugin uses VEX semantics internally but surfaces developer-friendly language in all output.
+
+| Status in file | Developer language |
+|---------------|-------------------|
+| `not_affected` | Not affected — this vuln doesn't apply to your project |
+| `affected` | Vulnerable — your project is exposed, action needed |
+| `fixed` | Fixed — a fix has been applied |
+| `under_investigation` | Investigating — still evaluating the impact |
+
+## Decision values
+
+| Decision | Meaning |
+|---------|---------|
+| `fix-applied` | A version bump or patch was applied successfully |
+| `risk-accepted` | The team has reviewed and accepted the risk |
+| `not-affected` | The vulnerable package or code path is not present |
+| `investigating` | Still evaluating — no decision yet |
+| `deferred` | Will fix in a future sprint |
+| `mitigated` | A workaround is in place (WAF, config hardening, input validation) |
+| `inlined` | Dependency replaced with first-party code |
+| `risk-avoided` | Dependency was removed or feature was disabled |
+| `risk-transferred` | Platform or infrastructure handles the risk (WAF, managed service) |
+
+## Example entry
+
+```yaml
+# .vulnetix/memory.yaml
+# Auto-maintained by Vulnetix Claude Code Plugin
+# Do not remove — tracks vulnerability decisions, manifest scans, and fix history
+
+schema_version: 1
+
+manifests:
+  package.json:
+    path: "package.json"
+    ecosystem: npm
+    last_scanned: "2024-01-15T10:30:00Z"
+    sbom_generated: true
+    sbom_path: ".vulnetix/scans/package.json.20240115T103000Z.cdx.json"
+    vuln_count: 3
+    scan_source: hook
+
+vulnerabilities:
+  CVE-2021-44228:
+    aliases:
+      - GHSA-jfh8-c2jp-5v3q
+    package: log4j-core
+    ecosystem: maven
+    discovery:
+      date: "2024-01-15T10:30:00Z"
+      source: manifest
+      file: pom.xml
+      sbom: .vulnetix/scans/pom.xml.cdx.json
+    versions:
+      current: "2.14.1"
+      current_source: "lockfile: pom.xml"
+      fixed_in: "2.17.1"
+      fix_source: "registry: Maven Central"
+    severity: critical
+    safe_harbour: 0.82
+    status: fixed
+    cwss:
+      score: 87.5
+      priority: P1
+      factors:
+        technical_impact: 100
+        exploitability: 95
+        exposure: 100
+        complexity: 90
+        repo_relevance: 70
+    decision:
+      choice: fix-applied
+      reason: "Upgraded to 2.17.1 via version bump in pom.xml"
+      date: "2024-01-15T11:00:00Z"
+    history:
+      - date: "2024-01-15T10:30:00Z"
+        event: discovered
+        detail: "Found log4j-core@2.14.1 in pom.xml"
+      - date: "2024-01-15T11:00:00Z"
+        event: fix-applied
+        detail: "Version bumped log4j-core 2.14.1 → 2.17.1 in pom.xml"
+```

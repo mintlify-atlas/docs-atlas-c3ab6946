@@ -1,0 +1,76 @@
+---
+title: "Hooks Overview"
+description: "Automatic vulnerability scanning that fires on commit, install, and session lifecycle events."
+---
+
+Vulnetix hooks integrate directly with Claude Code's lifecycle to surface vulnerability information at the right moment — before a commit, after an install, or when you mention a CVE in conversation. All hooks are informational: they never block an operation.
+
+## All hooks at a glance
+
+| Hook | Claude Code event | Trigger condition | Purpose |
+|---|---|---|---|
+| `pre-commit-scan` | `PreToolUse(Bash)` | Command matches `git commit` | Scans staged manifests for known vulnerabilities |
+| `manifest-edit-gate` | `PreToolUse(Edit\|Write)` | Target file is a manifest (e.g. `package.json`) | Checks packages being added for known vulnerabilities |
+| `post-install-scan` | `PostToolUse(Bash)` | Command matches an install pattern (e.g. `npm install`) | Full SBOM scan after dependency changes |
+| `session-summary` | `SessionStart` | Session begins | Shows a vulnerability status dashboard from memory |
+| `stop-reminder` | `Stop` | Session ends | Surfaces any unresolved P1/P2 vulnerabilities |
+| `vuln-context-inject` | `UserPromptSubmit` | Message contains a CVE or GHSA ID | Injects prior context from `.vulnetix/memory.yaml` |
+
+## How hooks communicate
+
+Each hook writes a JSON object to stdout. Claude Code reads this and injects the `systemMessage` value into the model's context before responding.
+
+```json
+{"systemMessage": "Vulnetix: 3 vulnerabilities detected after npm install ..."}
+```
+
+No output is produced when a hook finds nothing to report. The model receives no additional context in that case.
+
+## Hooks never block operations
+
+All hooks exit with code `0`, regardless of findings. A detected vulnerability will surface as information in the conversation; it will not prevent a git commit, a file edit, or a package install from completing.
+
+<Warning>
+Hooks do not act as a security gate. They are designed to inform and prompt action, not to enforce policy. Treat any finding as a prompt to run `/vulnetix:fix <vuln-id>` or review alternatives.
+</Warning>
+
+## Managing hooks
+
+**Verify hooks are registered**
+
+Run the built-in Claude Code command:
+
+```
+/hooks
+```
+
+This lists every registered hook, its event, and its matcher.
+
+**Disable temporarily**
+
+```
+/plugin disable vulnetix
+```
+
+Re-enable with:
+
+```
+/plugin enable vulnetix
+```
+
+## Hook reference
+
+<CardGroup cols={2}>
+  <Card title="Pre-Commit Scan" href="/hooks/pre-commit-scan">
+    Scans staged manifests when you run `git commit`.
+  </Card>
+  <Card title="Manifest Edit Gate" href="/hooks/manifest-edit-gate">
+    Checks new packages before you write them to a manifest.
+  </Card>
+  <Card title="Post-Install Scan" href="/hooks/post-install-scan">
+    Full SBOM scan after any install command completes.
+  </Card>
+  <Card title="Session Dashboard & Reminders" href="/hooks/session-dashboard">
+    Status summary at session start and reminders at session end.
+  </Card>
+</CardGroup>

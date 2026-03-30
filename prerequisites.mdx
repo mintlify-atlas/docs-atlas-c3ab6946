@@ -1,0 +1,136 @@
+---
+title: "Prerequisites"
+description: "Install the Vulnetix CLI and authenticate before using the plugin."
+---
+
+The Vulnetix Claude Code Plugin calls the Vulnetix VDB API through the Vulnetix CLI. You need to install and authenticate the CLI before the plugin can scan dependencies or retrieve vulnerability data.
+
+## Requirements
+
+| Requirement | Notes |
+|-------------|-------|
+| Claude Code | Any recent version with plugin support |
+| Vulnetix CLI | Required — all VDB queries run through the CLI |
+| `jq` | Required for hooks — JSON processing in hook scripts |
+| `git` | Required for the pre-commit scan hook |
+
+## Setup
+
+<Steps>
+  <Step title="Install the Vulnetix CLI">
+    Choose the installation method that matches your environment:
+
+    <CodeGroup>
+
+    ```bash homebrew
+    brew install vulnetix/tap/vulnetix
+    ```
+
+    ```bash curl installer
+    curl -fsSL https://cli.vulnetix.com/install.sh | bash
+    ```
+
+    ```bash go install
+    go install github.com/vulnetix/vulnetix@latest
+    ```
+
+    </CodeGroup>
+
+    <Tip>
+      Homebrew is the recommended method on macOS and Linux. It handles PATH configuration and updates automatically.
+    </Tip>
+
+    For additional installation methods (Docker, manual binary download, package managers), see the [Vulnetix CLI documentation](https://docs.cli.vulnetix.com/).
+  </Step>
+
+  <Step title="Authenticate with Vulnetix">
+    Log in to your Vulnetix account to authorize the CLI to make VDB API requests:
+
+    ```bash
+    vulnetix auth login
+    ```
+
+    This opens a browser window for authentication. Once complete, credentials are stored locally and used by all subsequent CLI and plugin operations.
+
+    <Note>
+      You only need to authenticate once. The CLI stores credentials securely and renews them automatically.
+    </Note>
+  </Step>
+
+  <Step title="Verify connectivity">
+    Confirm the CLI can reach the VDB API and that your authentication is valid:
+
+    ```bash
+    vulnetix vdb status
+    ```
+
+    A successful response looks like:
+
+    ```json
+    {
+      "api": { "status": "healthy" },
+      "auth": { "status": "ok" }
+    }
+    ```
+
+    If `api.status` is not `"healthy"` or `auth.status` is not `"ok"`, check your network connection or run `vulnetix auth login` again.
+  </Step>
+
+  <Step title="Install jq">
+    The plugin's hooks use `jq` to process JSON from the VDB API. Install it if it's not already available:
+
+    <CodeGroup>
+
+    ```bash homebrew (macOS/Linux)
+    brew install jq
+    ```
+
+    ```bash apt (Debian/Ubuntu)
+    sudo apt-get install jq
+    ```
+
+    ```bash dnf (Fedora/RHEL)
+    sudo dnf install jq
+    ```
+
+    </CodeGroup>
+
+    Verify the installation:
+
+    ```bash
+    jq --version
+    ```
+
+    <Warning>
+      If `jq` is not installed, hooks will exit silently without scanning. Skills will still work, but automatic scanning on commit and install will be disabled.
+    </Warning>
+  </Step>
+</Steps>
+
+## Verify everything is ready
+
+Run these three checks before installing the plugin:
+
+```bash
+# Check Vulnetix CLI is on your PATH
+vulnetix --version
+
+# Check API connectivity and auth
+vulnetix vdb status
+
+# Check jq is available
+jq --version
+```
+
+If all three commands succeed, you're ready to install the plugin. See [Quick Start](/quickstart) for installation instructions.
+
+## Troubleshooting
+
+**`vulnetix: command not found` after Homebrew install?**
+Your shell may not have picked up the updated PATH. Run `source ~/.bashrc` (or `~/.zshrc`) or start a new terminal session.
+
+**CLI installed but hooks can't find it?**
+The hook scripts probe common install locations including `/opt/homebrew/bin/`, `~/.local/bin/`, and `~/go/bin/`. If your CLI is in a non-standard location, add it to your PATH in your shell's rc file.
+
+**`vulnetix vdb status` returns auth error after a period of inactivity?**
+Run `vulnetix auth login` to refresh your credentials.

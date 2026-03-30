@@ -1,0 +1,51 @@
+---
+title: "Privacy & Security"
+description: "What data leaves your machine and how the plugin handles sensitive information."
+---
+
+## What is sent to Vulnetix
+
+**No source code is ever sent to Vulnetix.** The only data transmitted to the VDB API is dependency names and versions — the same information visible in your `package.json`, `go.mod`, or other manifest files.
+
+Manifest files are scanned locally by the Vulnetix CLI. The CLI extracts package names and version ranges, and queries the VDB API for matching vulnerability records. Your code, business logic, and file contents are never included.
+
+## PoC exploits
+
+When `/vulnetix:exploits` fetches proof-of-concept exploit code, it is:
+
+- **Never executed** — PoCs are retrieved for static analysis only (to understand the attack vector and assess reachability in your codebase)
+- **Stored in `.vulnetix/pocs/`** — organised by vulnerability ID
+- **Gitignored** — the `.vulnetix/` directory is added to `.gitignore` automatically and is never committed
+
+## API communication
+
+All calls to the Vulnetix VDB API are:
+
+- Authenticated using your `vulnetix auth login` credentials
+- Transmitted over HTTPS
+
+## Local storage
+
+The `.vulnetix/` directory is created in your repository root and contains:
+
+| Path | Contents | Committed? |
+|------|----------|------------|
+| `.vulnetix/memory.yaml` | Vulnerability decisions and scan history | No — gitignored |
+| `.vulnetix/scans/*.cdx.json` | CycloneDX SBOMs (dependency inventory) | No — gitignored |
+| `.vulnetix/pocs/` | PoC exploit files for static analysis | No — gitignored |
+
+The plugin adds `.vulnetix/` to your `.gitignore` automatically on first use.
+
+<Warning>
+SBOM files in `.vulnetix/scans/` contain a full inventory of your project's dependencies and versions. They are gitignored by default. If you export or share them, treat them as sensitive dependency manifests.
+</Warning>
+
+## GitHub GHAS integration
+
+When `gh` CLI is authenticated, the plugin makes read-only API calls to fetch:
+
+- Dependabot alerts and associated PRs
+- CodeQL / code scanning alerts
+- Secret scanning alerts
+
+No data is written to GitHub. These calls use the `gh` CLI's existing authentication and the same permissions your GitHub account already has on the repository.

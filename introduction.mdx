@@ -1,0 +1,98 @@
+---
+title: "Introduction"
+description: "Vulnerability intelligence for Claude Code — how it works, what it does, and why."
+---
+
+The Vulnetix Claude Code Plugin embeds continuous security intelligence into your AI-assisted development workflow. Instead of running separate security scans or context-switching to a vulnerability dashboard, you get automated dependency scanning, exploit analysis, and remediation guidance without leaving Claude Code.
+
+The plugin connects Claude Code to the [Vulnetix VDB API](https://redocly.github.io/redoc/?url=https://api.vdb.vulnetix.com/v1/spec) — a vulnerability database covering CVEs, GHSA advisories, exploit intelligence (PoCs, Metasploit modules, CISA KEV), and remediation data across all major package ecosystems.
+
+<CardGroup cols={2}>
+  <Card title="Automatic scanning" icon="shield-check">
+    Hooks fire on `git commit`, `npm install`, and session events — no manual invocation required.
+  </Card>
+  <Card title="On-demand intelligence" icon="magnifying-glass">
+    Six skills give you package risk data, exploit details, and fix plans whenever you need them.
+  </Card>
+  <Card title="Exploit-aware triage" icon="bug">
+    Every vulnerability report includes EPSS scores, CISA KEV status, and public PoC counts.
+  </Card>
+  <Card title="Privacy by design" icon="lock">
+    Only dependency names and versions leave your machine — no source code is ever sent to Vulnetix.
+  </Card>
+</CardGroup>
+
+## Component overview
+
+The plugin is made up of three types of components: **Skills**, **Hooks**, and **Agents & Commands**.
+
+### Skills
+
+Skills are slash commands you invoke on demand. Each skill calls the Vulnetix VDB API and presents results directly in your Claude Code session.
+
+| Skill | Invocation | Purpose |
+|-------|-----------|---------|
+| Package search | `/vulnetix:package-search <name>` | Assess the security risk of a package before adding it as a dependency |
+| Exploit analysis | `/vulnetix:exploits <vuln-id>` | Analyze exploit intelligence: PoCs, EPSS, CISA KEV, threat model |
+| Fix intelligence | `/vulnetix:fix <vuln-id>` | Get fix options and apply concrete remediation with Safe Harbour scoring |
+| Vulnerability lookup | `/vulnetix:vuln <vuln-id or package>` | Look up vulnerability details, or list all vulns for a package |
+| Exploit search | `/vulnetix:exploits-search [query]` | Search exploits with ecosystem, severity, and EPSS filters |
+| Remediation plan | `/vulnetix:remediation <vuln-id>` | Context-aware remediation plan with verification steps |
+
+<Note>
+  Skills use colon syntax: `/vulnetix:fix CVE-2021-44228`. The form `/vulnetix fix` (with a space) will not work.
+</Note>
+
+### Hooks
+
+Hooks run automatically in response to lifecycle events in Claude Code. They are registered via `hooks.json` and require no manual invocation.
+
+| Hook | Trigger | Purpose |
+|------|---------|---------|
+| Pre-commit scan | `git commit` (PreToolUse on Bash) | Scan staged manifests for vulnerabilities in the background |
+| Manifest edit gate | Edit or Write on manifest files | Check packages for known vulns before adding them |
+| Post-install scan | `npm install`, `pip install`, etc. (PostToolUse on Bash) | Auto-scan after dependency changes |
+| Session dashboard | Session start (SessionStart) | Show a vulnerability status summary at the start of each session |
+| Stop reminder | Session end (Stop) | Remind you about unresolved P1/P2 vulnerabilities before closing |
+| Vuln context inject | User message (UserPromptSubmit) | Auto-detect CVE/GHSA IDs in your message and inject prior context |
+
+<Note>
+  Hooks require `jq` to be installed. The pre-commit scan runs in the background and never blocks a commit.
+</Note>
+
+### Agents & Commands
+
+| Name | Type | Purpose |
+|------|------|---------|
+| `bulk-triage` | Agent | Triage multiple vulnerabilities in parallel — scores each by CWSS priority (P1–P4) and produces a consolidated report |
+| `/vulnetix:vdb-vuln` | Command | Direct VDB lookup for a single vulnerability ID |
+| `/vulnetix:vdb-vulns` | Command | List all known vulnerabilities for a package |
+| `/vulnetix:vdb-exploits-search` | Command | Search exploits across the full VDB with filters |
+| `/vulnetix:vdb-remediation` | Command | Get a context-aware remediation plan from the VDB V2 API |
+
+## How it integrates with the Vulnetix VDB API
+
+All skills, hooks, and commands call the Vulnetix VDB API through the [Vulnetix CLI](https://docs.cli.vulnetix.com/). The CLI handles authentication, request signing, and local manifest parsing. Claude Code never makes direct API calls.
+
+The flow for a typical scan:
+
+1. A hook or skill detects a vulnerability ID or a changed manifest file.
+2. The Vulnetix CLI queries the VDB API for vulnerability data, exploit intelligence, and remediation options.
+3. Results are returned to Claude Code as structured Markdown and stored in `.vulnetix/` for later reference.
+
+The `.vulnetix/memory.yaml` file acts as a persistent context store — it tracks which manifests have been scanned, which vulnerabilities have been triaged, and what decisions have been made. This file is excluded from version control automatically.
+
+<Note>
+  All API calls are authenticated with HTTPS. PoC exploits are analyzed statically and never executed.
+</Note>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quick start" icon="rocket" href="/quickstart">
+    Install the plugin and run your first scan in under two minutes.
+  </Card>
+  <Card title="Prerequisites" icon="list-check" href="/prerequisites">
+    Install the Vulnetix CLI and authenticate before using the plugin.
+  </Card>
+</CardGroup>

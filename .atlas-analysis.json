@@ -1,0 +1,91 @@
+{
+  "projectType": "framework",
+  "projectName": "Vulnetix Claude Code Plugin",
+  "projectDescription": "A Claude Code plugin that provides automated vulnerability intelligence — scanning dependencies on commit, searching packages for risk data, analyzing exploits, and proposing fixes via the Vulnetix VDB API.",
+  "theme": "aspen",
+  "primaryColor": "#04dac4",
+  "lightColor": "#04897c",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": ["introduction", "quickstart", "prerequisites"]
+          },
+          {
+            "group": "Skills",
+            "pages": [
+              "skills/package-search",
+              "skills/exploits",
+              "skills/fix",
+              "skills/vuln",
+              "skills/exploits-search",
+              "skills/remediation"
+            ]
+          },
+          {
+            "group": "Hooks",
+            "pages": [
+              "hooks/overview",
+              "hooks/pre-commit-scan",
+              "hooks/manifest-edit-gate",
+              "hooks/post-install-scan",
+              "hooks/session-dashboard"
+            ]
+          },
+          {
+            "group": "Agents & Commands",
+            "pages": [
+              "agents/bulk-triage",
+              "commands/vdb-commands"
+            ]
+          },
+          {
+            "group": "Configuration & Reference",
+            "pages": [
+              "reference/memory-file",
+              "reference/ecosystems",
+              "reference/upgrading",
+              "reference/troubleshooting",
+              "reference/privacy-security"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Pre-commit dependency scanning across npm, PyPI, Go, Rust, Maven, Ruby, and Composer ecosystems",
+    "Manifest edit gate that checks packages for vulnerabilities before adding them",
+    "Post-install auto-scan after dependency install commands",
+    "Exploit intelligence analysis with EPSS, CISA KEV, and PoC tracking",
+    "Context-aware fix proposals with Safe Harbour confidence scoring",
+    "CWSS-derived vulnerability prioritization (P1–P4)",
+    "Persistent vulnerability memory file (.vulnetix/memory.yaml) across sessions",
+    "Bulk triage agent for parallel vulnerability analysis",
+    "GitHub Dependabot, CodeQL, and Secret Scanning integration",
+    "VEX-compatible status tracking with developer-friendly language"
+  ],
+  "publicApiSurface": [
+    "/vulnetix:package-search <name>",
+    "/vulnetix:exploits <vuln-id>",
+    "/vulnetix:fix <vuln-id>",
+    "/vulnetix:vuln <vuln-id or package>",
+    "/vulnetix:exploits-search [query]",
+    "/vulnetix:remediation <vuln-id>",
+    "/vulnetix:vdb-vuln <vuln-id>",
+    "/vulnetix:vdb-vulns <package>",
+    "/vulnetix:vdb-exploits-search [query]",
+    "/vulnetix:vdb-remediation <vuln-id>",
+    "bulk-triage agent",
+    "pre-commit-scan hook (PreToolUse:Bash)",
+    "manifest-edit-scan hook (PreToolUse:Edit|Write)",
+    "post-install-scan hook (PostToolUse:Bash)",
+    "session-summary hook (SessionStart)",
+    "stop-reminder hook (Stop)",
+    "vuln-context-inject hook (UserPromptSubmit)"
+  ]
+}

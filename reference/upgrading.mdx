@@ -1,0 +1,40 @@
+---
+title: "Upgrading"
+description: "How to update the plugin to the latest version."
+---
+
+## Check current version
+
+The installed version is recorded in `.claude-plugin/plugin.json`. The current release is **1.1.0**.
+
+## Marketplace install
+
+If you installed from the marketplace, run the update command inside Claude Code:
+
+```
+/plugin update vulnetix
+```
+
+## Local clone install
+
+If you cloned the repository locally, pull the latest changes and reinstall:
+
+<Steps>
+  <Step title="Pull the latest changes">
+    ```bash
+    cd ~/claude-code-plugin && git pull
+    ```
+  </Step>
+  <Step title="Remove the current plugin">
+    ```
+    /plugin remove vulnetix
+    ```
+  </Step>
+  <Step title="Re-add from the local path">
+    ```
+    /plugin add ~/claude-code-plugin/vulnetix
+    ```
+  </Step>
+</Steps>
+
+After reinstalling, run `/plugins` and `/hooks` to confirm the plugin is enabled and all hooks are registered.

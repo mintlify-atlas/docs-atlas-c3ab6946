@@ -1,80 +1,111 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quick Start"
+description: "Install the Vulnetix plugin and start scanning dependencies in under two minutes."
 ---
 
-## Get started in three steps
+<Steps>
+  <Step title="Add the marketplace">
+    In Claude Code, run:
 
-Get your documentation site running locally and make your first customization.
+    ```
+    /plugin marketplace add Vulnetix/claude-code-plugin
+    ```
 
-### Step 1: Set up your local environment
+    <Tip>
+      If you already have the Vulnetix marketplace registered, skip this step and go straight to the install.
+    </Tip>
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Install the plugin">
+    ```
+    /plugin install vulnetix@vulnetix-plugins
+    ```
 
-### Step 2: Deploy your changes
+    This installs the `vulnetix` plugin from the `vulnetix-plugins` marketplace.
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Step title="Verify installation">
+    Confirm the plugin and hooks are active:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    ```
+    /plugins
+    /hooks
+    ```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    You should see `vulnetix` listed under plugins, and six hooks registered under the Vulnetix plugin.
 
-### Step 3: Go live
+    <Warning>
+      If hooks don't appear, try restarting Claude Code and running `/plugins` again.
+    </Warning>
+  </Step>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+  <Step title="Authenticate the Vulnetix CLI">
+    The plugin requires the Vulnetix CLI to be installed and authenticated. See [Prerequisites](/prerequisites) for installation instructions. Then run:
 
-## Next steps
+    ```bash
+    vulnetix auth login
+    ```
 
-Now that you have your docs running, explore these key features:
+    Verify connectivity:
+
+    ```bash
+    vulnetix vdb status
+    ```
+  </Step>
+
+  <Step title="Try your first scan">
+    Stage a manifest file and commit to trigger the pre-commit hook:
+
+    ```bash
+    git add package.json
+    git commit -m "test: trigger vulnetix pre-commit scan"
+    ```
+
+    Claude Code will show a system message like:
+
+    ```
+    Vulnetix: Scanning 42 packages from 1 staged manifests in background.
+    Manifests: package.json (npm)
+    Results will be saved to .vulnetix/scans/pre-commit.20240115T103000Z.packages.json
+    ```
+
+    The scan runs in the background and does not block your commit.
+  </Step>
+
+  <Step title="Use a skill on demand">
+    Run a vulnerability lookup directly:
+
+    ```
+    /vulnetix:fix CVE-2021-44228
+    ```
+
+    Or search for a package before adding it:
+
+    ```
+    /vulnetix:package-search express
+    ```
+  </Step>
+</Steps>
+
+## What happens next
+
+Once installed, the plugin works automatically in the background:
+
+- Every `git commit` with staged manifest files triggers a dependency scan
+- Every `npm install`, `pip install`, or similar command triggers a post-install scan
+- Mentioning a CVE or GHSA ID in your messages automatically injects prior vulnerability context
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Skills reference" icon="wand-magic-sparkles" href="/skills/package-search">
+    All six on-demand slash commands
+  </Card>
+  <Card title="Hooks overview" icon="webhook" href="/hooks/overview">
+    How automatic scanning works
+  </Card>
+  <Card title="Bulk triage" icon="list-ol" href="/agents/bulk-triage">
+    Triage many vulnerabilities at once
+  </Card>
+  <Card title="Troubleshooting" icon="wrench" href="/reference/troubleshooting">
+    Fix common issues
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
